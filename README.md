@@ -1,7 +1,7 @@
 # Tourist Route Optimizer
 
 > **Explore More, Travel Smarter.**  
-> A Design and Analysis of Algorithms (DAA) web application demonstrating the real-world application of the **Travelling Salesman Problem (TSP)** for tourist sightseeing in **Mysuru, Karnataka**.
+> A Design and Analysis of Algorithms (DAA) Streamlit web application demonstrating the real-world application of the **Travelling Salesman Problem (TSP)** for tourist sightseeing in **Mysuru, Karnataka**.
 
 ---
 
@@ -9,21 +9,20 @@
 
 When planning a sightseeing trip across multiple attractions in a city, a tourist wants to start from a chosen landmark, visit every selected attraction **exactly once**, and return to the starting point while **minimizing the total travelling distance**.
 
-In computer science and combinatorial optimization, this problem models the classic **Travelling Salesman Problem (TSP)** on a complete weighted undirected graph $G = (V, E)$:
+In computer science and combinatorial optimization, this models the classic **Travelling Salesman Problem (TSP)** on a complete weighted undirected graph $G = (V, E)$:
 - **Vertices ($V$):** Selected tourist locations (including the starting location).
 - **Edge Weights ($w(u, v)$):** Pairwise geographical distances between locations.
 - **Objective:** Find a minimum-weight Hamiltonian cycle starting and ending at the chosen origin.
 
-**Tourist Route Optimizer** provides an interactive single-page web interface to construct the pairwise distance matrix, execute and compare three classic TSP algorithms on identical inputs, and visualize each resulting tour on an interactive OpenStreetMap/Leaflet map.
+**Tourist Route Optimizer** provides an interactive single-page **Streamlit** interface to construct the pairwise Haversine distance matrix, execute and compare three classic TSP algorithms on identical inputs, and visualize each resulting tour on an interactive **Leaflet.js + OpenStreetMap** map.
 
 ---
 
 ## 2. Technology Stack
 
-- **Frontend:** HTML5, CSS3, Vanilla JavaScript
-- **Backend:** Python 3, Flask
+- **Web Framework & UI:** Streamlit (Python)
 - **TSP Algorithms:** Pure Python (`itertools`, bitmask dynamic programming, greedy search)
-- **Interactive Map:** Leaflet.js + OpenStreetMap tiles
+- **Interactive Map:** Leaflet.js + OpenStreetMap
 - **Distance Calculation:** Haversine great-circle formula (with optional OSRM road-distance estimation)
 
 ---
@@ -106,11 +105,8 @@ tourist-route-optimizer/
 ├── distance.py
 ├── locations.py
 ├── requirements.txt
-├── templates/
-│   └── index.html
-├── static/
-│   ├── style.css
-│   └── script.js
+├── .streamlit/
+│   └── config.toml
 ├── README.md
 └── .gitignore
 ```
@@ -146,22 +142,23 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### Step 4: Run the Application
+### Step 4: Run the Streamlit Application
 ```bash
-python app.py
+streamlit run app.py
 ```
 
 Open your browser and navigate to:
 ```text
-http://127.0.0.1:5001
+http://localhost:8501
 ```
-*(You can override the port if needed with `PORT=5000 python app.py`.)*
 
 ---
 
-## 8. How to Use (Presentation Walkthrough)
+## 8. Deploy on Streamlit Community Cloud
 
-1. **Select Locations:** Keep **Mysuru** as the city, pick a **Starting & Ending Location** from the dropdown (e.g., *Mysore Palace*), and select tourist attractions using the checkboxes (*Select All* or *Clear*).
-2. **Generate Distance Matrix:** Click **Generate Distance Matrix** to inspect the symmetric $N \times N$ Haversine straight-line distance table (in km).
-3. **Run TSP Algorithms:** Click **Run Brute Force**, **Run Held-Karp**, and **Run Nearest Neighbour** (or click **Run All 3 to Compare**).
-4. **Analyze Results & Map:** View the numbered route sequence, leg distances, and route polyline on the interactive Leaflet map, and compare exact optimal vs. greedy heuristic trade-offs in the **Algorithm Comparison** table.
+Because this repository uses pure Python + `streamlit` in `requirements.txt` with `app.py` at the root, you can get a public hosted link in seconds:
+1. Go to https://share.streamlit.io
+2. Click **Create app** -> **Deploy a public app from GitHub**
+3. Select repository: `GV-Puneeth/tourist-route-optimizer`
+4. Branch: `main`, Main file path: `app.py`
+5. Click **Deploy**

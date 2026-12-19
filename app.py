@@ -1,8 +1,9 @@
-"""Flask backend for Tourist Route Optimizer (TSP DAA Demonstration)."""
+"""Streamlit Web Application for Tourist Route Optimizer (TSP DAA Demonstration)."""
 
-import os
-
-from flask import Flask, jsonify, render_template, request
+import html
+import json
+import streamlit as st
+import streamlit.components.v1 as components
 
 from algorithms import (
     MAX_BRUTE_FORCE_LOCATIONS,
@@ -13,7 +14,14 @@ from algorithms import (
 from distance import build_distance_matrix, fetch_osrm_road_route
 from locations import DEFAULT_CITY, get_all_locations, get_ordered_locations
 
-app = Flask(__name__)
+st.set_page_config(
+    page_title="Tourist Route Optimizer | Explore More, Travel Smarter.",
+    page_icon="🗺️",
+    layout="wide",
+)
+
+ALL_LOCATIONS = get_all_locations()
+LOCATIONS_BY_ID = {loc["id"]: loc for loc in ALL_LOCATIONS}
 
 ALGORITHMS = {
     "brute_force": brute_force_tsp,
@@ -22,165 +30,1084 @@ ALGORITHMS = {
 }
 
 
-@app.route("/")
-def index():
-    """Render the single-page Tourist Route Optimizer application."""
-    return render_template(
-        "index.html",
-        city=DEFAULT_CITY,
-        locations=get_all_locations(),
-        max_brute_force=MAX_BRUTE_FORCE_LOCATIONS,
-    )
-
-
-@app.route("/api/locations", methods=["GET"])
-def api_locations():
-    """Return default city details and available tourist attractions."""
-    return jsonify(
-        {
-            "city": DEFAULT_CITY,
-            "locations": get_all_locations(),
-            "max_brute_force": MAX_BRUTE_FORCE_LOCATIONS,
+def inject_custom_css() -> None:
+    """Apply clean light-themed academic styling with blue and green accents."""
+    st.markdown(
+        """
+        <style>
+        .block-container {
+            padding-top: 1.4rem;
+            padding-bottom: 2.5rem;
+            max-width: 1340px;
         }
-    )
-
-
-@app.route("/api/distance-matrix", methods=["POST"])
-def api_distance_matrix():
-    """Generate the Haversine straight-line distance matrix for selected locations."""
-    data = request.get_json(silent=True) or {}
-    start_id = data.get("start_id", "")
-    selected_ids = data.get("selected_ids", [])
-
-    if not isinstance(selected_ids, list):
-        return jsonify({"error": "selected_ids must be a list of location IDs."}), 400
-
-    try:
-        ordered_locations = get_ordered_locations(start_id, selected_ids)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-
-    if len(ordered_locations) < 2:
-        return (
-            jsonify(
-                {
-                    "error": "Please select at least one tourist attraction in addition to the starting point."
-                }
-            ),
-            400,
-        )
-
-    matrix = build_distance_matrix(ordered_locations)
-
-    return jsonify(
-        {
-            "locations": ordered_locations,
-            "distance_matrix": matrix,
-            "distance_unit": "km",
-            "distance_method": "Haversine straight-line distance",
+        .hero-banner {
+            background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #047857 100%);
+            color: #ffffff;
+            padding: 20px 26px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 14px;
+            margin-bottom: 20px;
+            box-shadow: 0 3px 12px rgba(15, 23, 42, 0.12);
         }
+        .hero-badge {
+            display: inline-block;
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            background: rgba(255, 255, 255, 0.18);
+            padding: 3px 10px;
+            border-radius: 999px;
+            margin-bottom: 5px;
+        }
+        .hero-banner h1 {
+            margin: 0;
+            font-size: 1.85rem;
+            font-weight: 700;
+            color: #ffffff !important;
+            line-height: 1.2;
+        }
+        .hero-tagline {
+            margin: 4px 0 0;
+            font-size: 1rem;
+            color: #dbeafe;
+        }
+        .city-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            padding: 8px 15px;
+            border-radius: 999px;
+            font-size: 0.9rem;
+            color: #ffffff;
+        }
+        .city-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #34d399;
+            display: inline-block;
+            box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.3);
+        }
+        .section-card {
+            background: #ffffff;
+            border: 1px solid #dbe3ee;
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+        }
+        .section-title {
+            margin: 0 0 4px 0;
+            font-size: 1.12rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .section-sub {
+            margin: 0 0 14px 0;
+            font-size: 0.85rem;
+            color: #64748b;
+        }
+        .info-callout {
+            background: #f8fafc;
+            border-left: 3.5px solid #1d4ed8;
+            padding: 10px 12px;
+            border-radius: 4px;
+            font-size: 0.84rem;
+            color: #334155;
+            margin-bottom: 12px;
+        }
+        .metrics-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin: 12px 0 16px;
+        }
+        @media (max-width: 900px) {
+            .metrics-row {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        .metric-tile {
+            background: #f8fafc;
+            border: 1px solid #dbe3ee;
+            border-radius: 8px;
+            padding: 12px 14px;
+        }
+        .metric-label {
+            font-size: 0.74rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: #64748b;
+        }
+        .metric-val {
+            font-size: 1.32rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 4px 0 2px;
+        }
+        .metric-val.road {
+            color: #0369a1;
+        }
+        .metric-note {
+            font-size: 0.75rem;
+            color: #64748b;
+        }
+        .algo-pill {
+            display: inline-block;
+            font-size: 0.78rem;
+            font-weight: 700;
+            padding: 4px 11px;
+            border-radius: 999px;
+        }
+        .algo-pill.exact {
+            background: #ecfdf5;
+            color: #047857;
+            border: 1px solid #6ee7b7;
+        }
+        .algo-pill.heuristic {
+            background: #eff6ff;
+            color: #1d4ed8;
+            border: 1px solid #bfdbfe;
+        }
+        .route-flow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .stop-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 999px;
+            padding: 5px 12px 5px 6px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: #0f172a;
+        }
+        .stop-chip.start-chip {
+            background: #ecfdf5;
+            border-color: #6ee7b7;
+            color: #065f46;
+        }
+        .stop-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #1d4ed8;
+            color: #ffffff;
+            font-size: 0.74rem;
+            font-weight: 700;
+        }
+        .stop-chip.start-chip .stop-num {
+            background: #059669;
+        }
+        .leg-arrow {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            font-size: 0.72rem;
+            color: #64748b;
+            line-height: 1.1;
+        }
+        .leg-km {
+            font-size: 0.68rem;
+            font-weight: 600;
+            color: #1d4ed8;
+        }
+        .daa-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+        }
+        .daa-table th, .daa-table td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .daa-table th {
+            background: #f8fafc;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: #475569;
+        }
+        .daa-table tr.optimal-row {
+            background-color: #ecfdf5;
+        }
+        .daa-table tr.optimal-row td:first-child {
+            box-shadow: inset 4px 0 0 #059669;
+        }
+        .opt-badge {
+            display: inline-block;
+            margin-left: 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #065f46;
+            background: #a7f3d0;
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+        .comp-tag {
+            display: inline-block;
+            margin-left: 6px;
+            font-size: 0.75rem;
+            color: #64748b;
+            background: #f1f5f9;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-weight: 500;
+        }
+        .gap-tag {
+            display: inline-block;
+            margin-left: 6px;
+            font-size: 0.76rem;
+            color: #b45309;
+            font-weight: 600;
+        }
+        .matrix-scroll {
+            overflow-x: auto;
+        }
+        .matrix-tbl {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .matrix-tbl th, .matrix-tbl td {
+            padding: 8px 10px;
+            text-align: center;
+            border-bottom: 1px solid #e2e8f0;
+            white-space: nowrap;
+        }
+        .matrix-tbl th {
+            background: #f8fafc;
+            color: #475569;
+            font-weight: 700;
+        }
+        .matrix-tbl th:first-child, .matrix-tbl td:first-child {
+            text-align: left;
+            font-weight: 600;
+            background: #f8fafc;
+        }
+        .diag-zero {
+            color: #94a3b8;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
 
 
-@app.route("/api/optimize", methods=["POST"])
-def api_optimize():
-    """Execute a selected TSP algorithm on the Haversine distance matrix."""
-    data = request.get_json(silent=True) or {}
-    algorithm_key = data.get("algorithm", "")
-    start_id = data.get("start_id", "")
-    selected_ids = data.get("selected_ids", [])
+def init_session_state() -> None:
+    """Initialize Streamlit session state defaults."""
+    if "start_id" not in st.session_state:
+        st.session_state.start_id = ALL_LOCATIONS[0]["id"]
 
-    if algorithm_key not in ALGORITHMS:
-        return (
-            jsonify(
-                {
-                    "error": f"Invalid algorithm '{algorithm_key}'. Choose from: {', '.join(ALGORITHMS)}."
-                }
-            ),
-            400,
-        )
+    for loc in ALL_LOCATIONS:
+        key = f"chk_{loc['id']}"
+        if key not in st.session_state:
+            st.session_state[key] = True
 
-    if not isinstance(selected_ids, list):
-        return jsonify({"error": "selected_ids must be a list of location IDs."}), 400
+    # Ensure active start point is always checked
+    st.session_state[f"chk_{st.session_state.start_id}"] = True
 
-    try:
-        ordered_locations = get_ordered_locations(start_id, selected_ids)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+    if "comparison_results" not in st.session_state:
+        st.session_state.comparison_results = {
+            "brute_force": None,
+            "held_karp": None,
+            "nearest_neighbour": None,
+        }
+    if "active_algo" not in st.session_state:
+        st.session_state.active_algo = None
+    if "matrix_visible" not in st.session_state:
+        st.session_state.matrix_visible = False
+    if "road_cache" not in st.session_state:
+        st.session_state.road_cache = {}
+    if "selection_sig" not in st.session_state:
+        st.session_state.selection_sig = None
 
-    if len(ordered_locations) < 2:
-        return (
-            jsonify(
-                {
-                    "error": "Please select at least one tourist attraction in addition to the starting point."
-                }
-            ),
-            400,
-        )
 
-    matrix = build_distance_matrix(ordered_locations)
+def on_start_change() -> None:
+    """Ensure newly chosen starting location is checked."""
+    start_id = st.session_state.start_id
+    st.session_state[f"chk_{start_id}"] = True
 
-    try:
-        result = ALGORITHMS[algorithm_key](matrix, start_index=0)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
 
-    route_indices = result["route_indices"]
-    route_stops = [ordered_locations[idx] for idx in route_indices]
+def select_all_attractions() -> None:
+    """Check all tourist attractions."""
+    for loc in ALL_LOCATIONS:
+        st.session_state[f"chk_{loc['id']}"] = True
+
+
+def clear_attractions() -> None:
+    """Uncheck all tourist attractions except the active starting location."""
+    start_id = st.session_state.start_id
+    for loc in ALL_LOCATIONS:
+        st.session_state[f"chk_{loc['id']}"] = loc["id"] == start_id
+
+
+def execute_tsp_algorithm(algo_key: str, ordered_locations: list[dict], matrix: list[list[float]]) -> dict:
+    """Run one TSP algorithm on the shared Haversine distance matrix and enrich output."""
+    raw = ALGORITHMS[algo_key](matrix, start_index=0)
+    route_indices = raw["route_indices"]
+    route_stops = [ordered_locations[i] for i in route_indices]
 
     legs = []
-    for step_idx in range(len(route_indices) - 1):
-        u = route_indices[step_idx]
-        v = route_indices[step_idx + 1]
+    for idx in range(len(route_indices) - 1):
+        u = route_indices[idx]
+        v = route_indices[idx + 1]
         legs.append(
             {
-                "step": step_idx + 1,
+                "step": idx + 1,
                 "from": ordered_locations[u]["name"],
                 "to": ordered_locations[v]["name"],
                 "distance_km": round(matrix[u][v], 3),
             }
         )
 
-    return jsonify(
+    route_key = tuple(loc["id"] for loc in route_stops)
+    if route_key not in st.session_state.road_cache:
+        st.session_state.road_cache[route_key] = fetch_osrm_road_route(route_stops)
+    osrm_info = st.session_state.road_cache[route_key]
+
+    return {
+        "algorithm_key": raw["algorithm_key"],
+        "algorithm_name": raw["algorithm_name"],
+        "is_exact": raw["is_exact"],
+        "time_complexity": raw["time_complexity"],
+        "locations_visited": len(ordered_locations),
+        "total_distance_km": round(raw["total_distance"], 2),
+        "total_distance_exact_km": raw["total_distance"],
+        "execution_time_ms": round(raw["execution_time_ms"], 4),
+        "route_indices": route_indices,
+        "route": route_stops,
+        "legs": legs,
+        "osrm": osrm_info,
+    }
+
+
+def build_leaflet_map_html(ordered_locations: list[dict], active_result: dict | None) -> str:
+    """Generate an interactive Leaflet.js + OpenStreetMap HTML component."""
+    payload = json.dumps(
         {
-            "algorithm_key": result["algorithm_key"],
-            "algorithm_name": result["algorithm_name"],
-            "is_exact": result["is_exact"],
-            "time_complexity": result["time_complexity"],
-            "locations_visited": len(ordered_locations),
-            "total_distance_km": round(result["total_distance"], 2),
-            "total_distance_exact_km": result["total_distance"],
-            "execution_time_ms": round(result["execution_time_ms"], 4),
-            "route_indices": route_indices,
-            "route": route_stops,
-            "legs": legs,
+            "city": DEFAULT_CITY,
             "locations": ordered_locations,
-            "distance_matrix": matrix,
+            "result": active_result,
         }
     )
 
+    return f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <link
+            rel="stylesheet"
+            href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+            integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+            crossorigin=""
+        />
+        <style>
+            * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+            body {{ margin: 0; padding: 0; background: #ffffff; color: #0f172a; }}
+            .map-wrap {{
+                border: 1px solid #dbe3ee;
+                border-radius: 10px;
+                padding: 12px 14px;
+                background: #ffffff;
+            }}
+            .map-top {{
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                margin-bottom: 10px;
+                flex-wrap: wrap;
+            }}
+            .map-title {{ margin: 0; font-size: 1.05rem; font-weight: 700; color: #0f172a; }}
+            .map-sub {{ margin: 2px 0 0; font-size: 0.82rem; color: #64748b; }}
+            .controls {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
+            .mode-switch {{
+                display: inline-flex;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                overflow: hidden;
+            }}
+            .mode-btn {{
+                background: #ffffff;
+                border: none;
+                padding: 5px 10px;
+                font-size: 0.76rem;
+                font-weight: 600;
+                color: #475569;
+                cursor: pointer;
+            }}
+            .mode-btn + .mode-btn {{ border-left: 1px solid #cbd5e1; }}
+            .mode-btn.active {{ background: #1d4ed8; color: #ffffff; }}
+            .lbl-toggle {{
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                font-size: 0.8rem;
+                color: #475569;
+                cursor: pointer;
+                user-select: none;
+            }}
+            #map {{
+                width: 100%;
+                height: 410px;
+                border-radius: 8px;
+                border: 1px solid #dbe3ee;
+            }}
+            .legend {{
+                display: flex;
+                align-items: center;
+                gap: 16px;
+                margin-top: 9px;
+                font-size: 0.79rem;
+                color: #475569;
+                flex-wrap: wrap;
+            }}
+            .leg-item {{ display: inline-flex; align-items: center; gap: 6px; }}
+            .dot {{ width: 12px; height: 12px; border-radius: 50%; display: inline-block; }}
+            .dot.start {{ background: #059669; border: 2px solid #fff; box-shadow: 0 0 0 1px #059669; }}
+            .dot.stop {{ background: #1d4ed8; border: 2px solid #fff; box-shadow: 0 0 0 1px #1d4ed8; }}
+            .line-swatch {{ width: 22px; height: 3.5px; background: #1d4ed8; display: inline-block; border-radius: 2px; }}
+            .tsp-marker {{
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 28px;
+                height: 28px;
+                border-radius: 50%;
+                background: #1d4ed8;
+                color: #ffffff;
+                font-weight: 700;
+                font-size: 0.78rem;
+                border: 2.5px solid #ffffff;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+            }}
+            .tsp-marker.start {{
+                background: #059669;
+                width: 32px;
+                height: 32px;
+                font-size: 0.84rem;
+            }}
+            .leaflet-tooltip.loc-tip {{
+                background: rgba(255, 255, 255, 0.96);
+                border: 1px solid #cbd5e1;
+                border-radius: 4px;
+                color: #0f172a;
+                font-weight: 600;
+                font-size: 11px;
+                padding: 2px 6px;
+                box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+            }}
+            .hide-labels .leaflet-tooltip.loc-tip {{ display: none; }}
+        </style>
+    </head>
+    <body>
+        <div class="map-wrap">
+            <div class="map-top">
+                <div>
+                    <h3 class="map-title">Interactive Route Map (Mysuru)</h3>
+                    <p class="map-sub" id="status-sub"></p>
+                </div>
+                <div class="controls">
+                    <div class="mode-switch" id="mode-switch" style="display:none;">
+                        <button type="button" class="mode-btn active" id="btn-straight">Straight-Line (TSP)</button>
+                        <button type="button" class="mode-btn" id="btn-road">Road Preview (OSRM)</button>
+                    </div>
+                    <label class="lbl-toggle">
+                        <input type="checkbox" id="chk-labels" checked />
+                        <span>Show Names</span>
+                    </label>
+                </div>
+            </div>
+            <div id="map"></div>
+            <div class="legend">
+                <span class="leg-item"><span class="dot start"></span> Starting Point</span>
+                <span class="leg-item"><span class="dot stop"></span> Selected Attraction</span>
+                <span class="leg-item"><span class="line-swatch" id="legend-swatch"></span> Calculated TSP Tour</span>
+            </div>
+        </div>
 
-@app.route("/api/road-route", methods=["POST"])
-def api_road_route():
-    """Optional endpoint returning OSRM road distance and road polyline geometry."""
-    data = request.get_json(silent=True) or {}
-    route = data.get("route", [])
+        <script
+            src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+            crossorigin=""
+        ></script>
+        <script>
+            const DATA = {payload};
+            const LABEL_DIRS = {{
+                mysore_palace: "top",
+                jaganmohan_palace: "left",
+                mysuru_zoo: "bottom",
+                karanji_lake: "right",
+                lalitha_mahal_palace: "right",
+                st_philomenas_church: "top",
+                chamundi_hills: "bottom",
+                brindavan_gardens: "top"
+            }};
+            const COLORS = {{
+                brute_force: "#1d4ed8",
+                held_karp: "#059669",
+                nearest_neighbour: "#0369a1"
+            }};
 
-    if not isinstance(route, list) or len(route) < 2:
-        return jsonify({"available": False, "reason": "Invalid route coordinates."}), 400
+            const mapEl = document.getElementById("map");
+            const statusSub = document.getElementById("status-sub");
+            const modeSwitch = document.getElementById("mode-switch");
+            const btnStraight = document.getElementById("btn-straight");
+            const btnRoad = document.getElementById("btn-road");
+            const chkLabels = document.getElementById("chk-labels");
+            const legendSwatch = document.getElementById("legend-swatch");
 
-    try:
-        sanitized_route = [
-            {"lat": float(point["lat"]), "lng": float(point["lng"])}
-            for point in route
-        ]
-    except (KeyError, TypeError, ValueError):
-        return jsonify({"available": False, "reason": "Malformed coordinate objects."}), 400
+            const map = L.map("map").setView(DATA.city.center, DATA.city.zoom);
+            L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            }}).addTo(map);
 
-    osrm_data = fetch_osrm_road_route(sanitized_route)
-    return jsonify(osrm_data)
+            const markersLayer = L.layerGroup().addTo(map);
+            const routeLayer = L.layerGroup().addTo(map);
+            let pathMode = "straight";
+
+            function makeIcon(text, isStart) {{
+                return L.divIcon({{
+                    className: "",
+                    html: `<div class="tsp-marker${{isStart ? ' start' : ''}}">${{text}}</div>`,
+                    iconSize: isStart ? [32, 32] : [28, 28],
+                    iconAnchor: isStart ? [16, 16] : [14, 14],
+                    popupAnchor: [0, -14]
+                }});
+            }}
+
+            function drawPolyline(result, color) {{
+                routeLayer.clearLayers();
+                const straightCoords = result.route.map(p => [p.lat, p.lng]);
+                const osrm = result.osrm || {{}};
+
+                if (pathMode === "road" && osrm.available && osrm.geometry && osrm.geometry.length > 1) {{
+                    L.polyline(straightCoords, {{
+                        color: "#94a3b8",
+                        weight: 2,
+                        dashArray: "6, 6",
+                        opacity: 0.7
+                    }}).addTo(routeLayer);
+                    L.polyline(osrm.geometry, {{
+                        color: color,
+                        weight: 4.5,
+                        opacity: 0.92
+                    }}).addTo(routeLayer);
+                }} else {{
+                    L.polyline(straightCoords, {{
+                        color: color,
+                        weight: 4,
+                        opacity: 0.92
+                    }}).addTo(routeLayer);
+
+                    for (let i = 0; i < straightCoords.length - 1; i++) {{
+                        const p1 = straightCoords[i];
+                        const p2 = straightCoords[i + 1];
+                        const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+                        const leg = result.legs[i];
+                        const dot = L.circleMarker(mid, {{
+                            radius: 4,
+                            color: "#ffffff",
+                            weight: 1.5,
+                            fillColor: color,
+                            fillOpacity: 1
+                        }});
+                        if (leg) {{
+                            dot.bindTooltip(
+                                `Leg ${{leg.step}}: ${{leg.from}} → ${{leg.to}} (${{leg.distance_km.toFixed(2)}} km)`,
+                                {{ direction: "top" }}
+                            );
+                        }}
+                        dot.addTo(routeLayer);
+                    }}
+                }}
+            }}
+
+            const bounds = [];
+            if (DATA.result) {{
+                const res = DATA.result;
+                const color = COLORS[res.algorithm_key] || "#1d4ed8";
+                legendSwatch.style.background = color;
+                statusSub.textContent = `${{res.algorithm_name}}: ${{res.total_distance_km.toFixed(2)}} km Haversine tour across ${{res.locations_visited}} locations.`;
+
+                const uniqueStops = res.route.slice(0, res.route.length - 1);
+                uniqueStops.forEach((loc, idx) => {{
+                    const isStart = idx === 0;
+                    const step = idx + 1;
+                    const marker = L.marker([loc.lat, loc.lng], {{
+                        icon: makeIcon(step, isStart),
+                        zIndexOffset: isStart ? 1000 : 100
+                    }});
+                    marker.bindTooltip(`${{step}}. ${{loc.name}}`, {{
+                        permanent: true,
+                        direction: LABEL_DIRS[loc.id] || "top",
+                        className: "loc-tip",
+                        offset: [0, -10]
+                    }});
+                    const role = isStart ? "Stop 1 (Start) & Final Return" : `Stop ${{step}} of ${{uniqueStops.length}}`;
+                    marker.bindPopup(
+                        `<strong>${{step}}. ${{loc.name}}</strong><br><em>${{role}}</em><br><small>${{loc.description}}</small><br><small>${{loc.lat.toFixed(4)}}° N, ${{loc.lng.toFixed(4)}}° E</small>`
+                    );
+                    marker.addTo(markersLayer);
+                    bounds.push([loc.lat, loc.lng]);
+                }});
+
+                if (res.osrm && res.osrm.available) {{
+                    modeSwitch.style.display = "inline-flex";
+                }}
+                drawPolyline(res, color);
+            }} else {{
+                statusSub.textContent = "Showing selected tourist attractions. Run an algorithm on the left to draw the TSP route.";
+                DATA.locations.forEach((loc, idx) => {{
+                    const isStart = idx === 0;
+                    const marker = L.marker([loc.lat, loc.lng], {{
+                        icon: makeIcon(isStart ? "S" : "•", isStart),
+                        zIndexOffset: isStart ? 1000 : 100
+                    }});
+                    marker.bindTooltip(loc.name, {{
+                        permanent: true,
+                        direction: LABEL_DIRS[loc.id] || "top",
+                        className: "loc-tip",
+                        offset: [0, -10]
+                    }});
+                    marker.bindPopup(
+                        `<strong>${{loc.name}}</strong><br>${{isStart ? '<em>Starting & Ending Point</em><br>' : ''}}<small>${{loc.description}}</small><br><small>${{loc.lat.toFixed(4)}}° N, ${{loc.lng.toFixed(4)}}° E</small>`
+                    );
+                    marker.addTo(markersLayer);
+                    bounds.push([loc.lat, loc.lng]);
+                }});
+            }}
+
+            if (bounds.length > 1) {{
+                map.fitBounds(bounds, {{ padding: [38, 38] }});
+            }} else if (bounds.length === 1) {{
+                map.setView(bounds[0], 14);
+            }}
+
+            chkLabels.addEventListener("change", () => {{
+                if (chkLabels.checked) mapEl.classList.remove("hide-labels");
+                else mapEl.classList.add("hide-labels");
+            }});
+
+            btnStraight.addEventListener("click", () => {{
+                if (!DATA.result) return;
+                pathMode = "straight";
+                btnStraight.classList.add("active");
+                btnRoad.classList.remove("active");
+                drawPolyline(DATA.result, COLORS[DATA.result.algorithm_key] || "#1d4ed8");
+            }});
+
+            btnRoad.addEventListener("click", () => {{
+                if (!DATA.result) return;
+                pathMode = "road";
+                btnRoad.classList.add("active");
+                btnStraight.classList.remove("active");
+                drawPolyline(DATA.result, COLORS[DATA.result.algorithm_key] || "#1d4ed8");
+            }});
+        </script>
+    </body>
+    </html>
+    """
+
+
+def render_results_section(active_result: dict | None) -> None:
+    """Render Section 4: Optimization Results."""
+    if not active_result:
+        st.markdown(
+            """
+            <div class="section-card">
+                <h3 class="section-title">Optimization Results</h3>
+                <p class="section-sub">Select your starting point and tourist attractions, then run any TSP algorithm to view the optimized visiting order, distance, and execution time.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
+
+    pill_cls = "exact" if active_result["is_exact"] else "heuristic"
+    pill_label = "Exact Optimal" if active_result["is_exact"] else "Greedy Heuristic"
+
+    osrm = active_result.get("osrm") or {}
+    if osrm.get("available"):
+        road_val = f"{osrm['road_distance_km']:.2f} km"
+        road_note = f"~{round(osrm['road_duration_min'])} min drive (OSRM)"
+    else:
+        road_val = "N/A"
+        road_note = "Offline — Haversine straight-line used"
+
+    chips_html = []
+    route = active_result["route"]
+    legs = active_result["legs"]
+    for idx, loc in enumerate(route):
+        is_endpoint = idx == 0 or idx == len(route) - 1
+        chip_cls = "stop-chip start-chip" if is_endpoint else "stop-chip"
+        badge = "↺" if idx == len(route) - 1 else str(idx + 1)
+        suffix = " (Start)" if idx == 0 else " (Return)" if idx == len(route) - 1 else ""
+        safe_name = html.escape(loc["name"] + suffix)
+        chips_html.append(
+            f'<div class="{chip_cls}"><span class="stop-num">{badge}</span><span>{safe_name}</span></div>'
+        )
+        if idx < len(route) - 1:
+            leg_km = f"{legs[idx]['distance_km']:.2f} km"
+            chips_html.append(
+                f'<div class="leg-arrow"><span class="leg-km">{leg_km}</span><span>&rarr;</span></div>'
+            )
+
+    sequence_str = "".join(chips_html)
+
+    st.markdown(
+        f"""
+        <div class="section-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                <h3 class="section-title" style="margin:0;">Optimization Results</h3>
+                <span class="algo-pill {pill_cls}">{html.escape(active_result['algorithm_name'])} &bull; {pill_label}</span>
+            </div>
+            <div class="metrics-row">
+                <div class="metric-tile">
+                    <div class="metric-label">Total Distance (Haversine)</div>
+                    <div class="metric-val">{active_result['total_distance_km']:.2f} km</div>
+                    <div class="metric-note">Straight-line great-circle distance</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-label">Execution Time</div>
+                    <div class="metric-val">{active_result['execution_time_ms']:.4f} ms</div>
+                    <div class="metric-note">Complexity: {html.escape(active_result['time_complexity'])}</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-label">Locations Visited</div>
+                    <div class="metric-val">{active_result['locations_visited']}</div>
+                    <div class="metric-note">Visits each once &amp; returns to start</div>
+                </div>
+                <div class="metric-tile">
+                    <div class="metric-label">Est. Road Distance (OSRM)</div>
+                    <div class="metric-val road">{road_val}</div>
+                    <div class="metric-note">{html.escape(road_note)}</div>
+                </div>
+            </div>
+            <div style="font-size:0.9rem;font-weight:700;color:#334155;">Optimized Visiting Sequence</div>
+            <div class="route-flow">{sequence_str}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_comparison_section(comparison_results: dict) -> None:
+    """Render Section 6: Algorithm Comparison table highlighting exact optimal results."""
+    exact_benchmark = None
+    for exact_key in ("brute_force", "held_karp"):
+        res = comparison_results.get(exact_key)
+        if res is not None:
+            d = res["total_distance_exact_km"]
+            if exact_benchmark is None or d < exact_benchmark:
+                exact_benchmark = d
+
+    rows_meta = [
+        ("brute_force", "Brute Force", "O((n − 1)!)"),
+        ("held_karp", "Held-Karp", "O(n² · 2ⁿ)"),
+        ("nearest_neighbour", "Nearest Neighbour", "O(n²)"),
+    ]
+
+    tr_list = []
+    for key, label, comp in rows_meta:
+        data = comparison_results.get(key)
+        if data is None:
+            tr_list.append(
+                f"""
+                <tr>
+                    <td><strong>{label}</strong><span class="comp-tag">{comp}</span></td>
+                    <td>&mdash;</td>
+                    <td>&mdash;</td>
+                </tr>
+                """
+            )
+            continue
+
+        matches_exact = (
+            exact_benchmark is not None
+            and abs(data["total_distance_exact_km"] - exact_benchmark) < 1e-6
+        )
+        row_cls = ' class="optimal-row"' if (data["is_exact"] and matches_exact) else ""
+
+        if data["is_exact"] and matches_exact:
+            dist_html = f'<strong>{data["total_distance_km"]:.2f} km</strong><span class="opt-badge">Exact Optimal</span>'
+        elif not data["is_exact"] and matches_exact:
+            dist_html = f'<strong>{data["total_distance_km"]:.2f} km</strong><span class="opt-badge">Matches Optimal</span>'
+        elif exact_benchmark is not None:
+            diff_km = data["total_distance_exact_km"] - exact_benchmark
+            pct = (diff_km / exact_benchmark * 100.0) if exact_benchmark > 0 else 0.0
+            dist_html = f'{data["total_distance_km"]:.2f} km<span class="gap-tag">(+{diff_km:.2f} km / +{pct:.1f}%)</span>'
+        else:
+            dist_html = f'{data["total_distance_km"]:.2f} km'
+
+        time_html = f'{data["execution_time_ms"]:.4f} ms'
+        tr_list.append(
+            f"""
+            <tr{row_cls}>
+                <td><strong>{label}</strong><span class="comp-tag">{comp}</span></td>
+                <td>{dist_html}</td>
+                <td>{time_html}</td>
+            </tr>
+            """
+        )
+
+    rows_joined = "".join(tr_list)
+    st.markdown(
+        f"""
+        <div class="section-card">
+            <h3 class="section-title">Algorithm Comparison</h3>
+            <p class="section-sub">All three algorithms execute on the identical Haversine distance matrix for the active attraction selection.</p>
+            <table class="daa-table">
+                <thead>
+                    <tr>
+                        <th>Algorithm</th>
+                        <th>Total Distance (Haversine)</th>
+                        <th>Execution Time</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows_joined}
+                </tbody>
+            </table>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_distance_matrix_section(ordered_locations: list[dict], matrix: list[list[float]]) -> None:
+    """Render the symmetric N x N Haversine distance matrix in km."""
+    headers = "".join(
+        f"<th>{idx + 1}. {html.escape(loc['name'])}</th>"
+        for idx, loc in enumerate(ordered_locations)
+    )
+
+    body_rows = []
+    for i, row_loc in enumerate(ordered_locations):
+        start_tag = " (Start)" if i == 0 else ""
+        cells = [f"<td>{i + 1}. {html.escape(row_loc['name'])}{start_tag}</td>"]
+        for j, val in enumerate(matrix[i]):
+            if i == j:
+                cells.append('<td class="diag-zero">0.00</td>')
+            else:
+                cells.append(f"<td>{val:.2f}</td>")
+        body_rows.append(f"<tr>{''.join(cells)}</tr>")
+
+    st.markdown(
+        f"""
+        <div class="section-card">
+            <h3 class="section-title">Haversine Distance Matrix (km)</h3>
+            <p class="section-sub">
+                Symmetric straight-line (great-circle) geographical distances in kilometers — not actual road distances.
+            </p>
+            <div class="matrix-scroll">
+                <table class="matrix-tbl">
+                    <thead>
+                        <tr><th>From \\ To</th>{headers}</tr>
+                    </thead>
+                    <tbody>
+                        {''.join(body_rows)}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def main() -> None:
+    inject_custom_css()
+    init_session_state()
+
+    # Section 1: Header
+    st.markdown(
+        f"""
+        <div class="hero-banner">
+            <div>
+                <div class="hero-badge">DAA Demonstration &bull; Travelling Salesman Problem (TSP)</div>
+                <h1>Tourist Route Optimizer</h1>
+                <p class="hero-tagline">Explore More, Travel Smarter.</p>
+            </div>
+            <div class="city-pill">
+                <span class="city-dot"></span>
+                <span>Default City: <strong>{html.escape(DEFAULT_CITY['name'])}</strong> ({html.escape(DEFAULT_CITY['state'])})</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    col_controls, col_workspace = st.columns([1.05, 2.15], gap="medium")
+
+    with col_controls:
+        # Section 2: Location Selection
+        with st.container(border=True):
+            st.markdown("#### 1. Location Selection")
+            st.text_input(
+                "Destination City",
+                value=f"{DEFAULT_CITY['name']}, {DEFAULT_CITY['state']}",
+                disabled=True,
+            )
+
+            st.selectbox(
+                "Starting & Ending Location",
+                options=[loc["id"] for loc in ALL_LOCATIONS],
+                format_func=lambda loc_id: LOCATIONS_BY_ID[loc_id]["name"],
+                key="start_id",
+                on_change=on_start_change,
+            )
+
+            active_start_id = st.session_state.start_id
+            st.session_state[f"chk_{active_start_id}"] = True
+
+            act_col1, act_col2 = st.columns(2)
+            with act_col1:
+                st.button("Select All", use_container_width=True, on_click=select_all_attractions)
+            with act_col2:
+                st.button("Clear", use_container_width=True, on_click=clear_attractions)
+
+            st.caption("Select Tourist Attractions to Visit:")
+            for loc in ALL_LOCATIONS:
+                is_start = loc["id"] == active_start_id
+                label = (
+                    f"{loc['name']}  🟢 (Start / Return)"
+                    if is_start
+                    else f"{loc['name']} ({loc['lat']:.4f}°N, {loc['lng']:.4f}°E)"
+                )
+                st.checkbox(
+                    label,
+                    key=f"chk_{loc['id']}",
+                    disabled=is_start,
+                )
+
+            selected_ids = [
+                loc["id"]
+                for loc in ALL_LOCATIONS
+                if loc["id"] == active_start_id or st.session_state.get(f"chk_{loc['id']}", False)
+            ]
+            st.info(f"**{len(selected_ids)} of {len(ALL_LOCATIONS)}** locations selected.")
+
+        # Reset stored algorithm outputs if user changed start point or checkboxes
+        current_sig = (active_start_id, tuple(selected_ids))
+        if st.session_state.selection_sig != current_sig:
+            st.session_state.selection_sig = current_sig
+            st.session_state.comparison_results = {
+                "brute_force": None,
+                "held_karp": None,
+                "nearest_neighbour": None,
+            }
+            st.session_state.active_algo = None
+            st.session_state.matrix_visible = False
+
+        # Section 3: Optimization
+        with st.container(border=True):
+            st.markdown("#### 2. Optimization")
+            st.markdown(
+                """
+                <div class="info-callout">
+                    <strong>Distance Model:</strong> Haversine straight-line distance (km), not actual road distance. All 3 TSP algorithms use the identical distance matrix.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            btn_matrix = st.button("Generate Distance Matrix", use_container_width=True)
+            btn_bf = st.button(
+                f"Run Brute Force  •  O((n−1)!) [Max {MAX_BRUTE_FORCE_LOCATIONS}]",
+                type="primary",
+                use_container_width=True,
+            )
+            btn_hk = st.button(
+                "Run Held-Karp (DP)  •  O(n² · 2ⁿ)",
+                type="primary",
+                use_container_width=True,
+            )
+            btn_nn = st.button(
+                "Run Nearest Neighbour  •  O(n²)",
+                type="primary",
+                use_container_width=True,
+            )
+            btn_all = st.button("Run All 3 & Compare", use_container_width=True)
+
+            ordered_locations = get_ordered_locations(active_start_id, selected_ids)
+            matrix = build_distance_matrix(ordered_locations) if len(ordered_locations) >= 2 else []
+
+            if any([btn_matrix, btn_bf, btn_hk, btn_nn, btn_all]):
+                if len(ordered_locations) < 2:
+                    st.error("Please select at least one tourist attraction in addition to the starting location.")
+                else:
+                    st.session_state.matrix_visible = True
+                    try:
+                        if btn_bf:
+                            st.session_state.comparison_results["brute_force"] = execute_tsp_algorithm(
+                                "brute_force", ordered_locations, matrix
+                            )
+                            st.session_state.active_algo = "brute_force"
+                        elif btn_hk:
+                            st.session_state.comparison_results["held_karp"] = execute_tsp_algorithm(
+                                "held_karp", ordered_locations, matrix
+                            )
+                            st.session_state.active_algo = "held_karp"
+                        elif btn_nn:
+                            st.session_state.comparison_results["nearest_neighbour"] = execute_tsp_algorithm(
+                                "nearest_neighbour", ordered_locations, matrix
+                            )
+                            st.session_state.active_algo = "nearest_neighbour"
+                        elif btn_all:
+                            for key in ("brute_force", "held_karp", "nearest_neighbour"):
+                                st.session_state.comparison_results[key] = execute_tsp_algorithm(
+                                    key, ordered_locations, matrix
+                                )
+                            st.session_state.active_algo = "held_karp"
+                    except ValueError as exc:
+                        st.error(str(exc))
+
+    with col_workspace:
+        active_key = st.session_state.active_algo
+        active_result = (
+            st.session_state.comparison_results.get(active_key) if active_key else None
+        )
+
+        # Section 5: Interactive Leaflet.js + OpenStreetMap Map
+        map_html = build_leaflet_map_html(ordered_locations, active_result)
+        if hasattr(st, "iframe"):
+            st.iframe(map_html, height=515)
+        else:
+            components.html(map_html, height=515, scrolling=False)
+
+        # Section 4: Optimization Results
+        render_results_section(active_result)
+
+        # Section 6: Algorithm Comparison
+        render_comparison_section(st.session_state.comparison_results)
+
+        # Haversine Distance Matrix Table
+        if st.session_state.matrix_visible and len(ordered_locations) >= 2:
+            render_distance_matrix_section(ordered_locations, matrix)
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5001))
-    app.run(host="127.0.0.1", port=port, debug=True)
+    main()
