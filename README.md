@@ -85,6 +85,10 @@ All three algorithms in `algorithms.py` take the **exact same $N \times N$ Haver
 - **Space Complexity:** $O(n)$
 - **Optimality:** **Heuristic / Approximate** (very fast, but can get trapped in suboptimal local choices).
 
+### D. Operational Research Matrix Reduction (`or_tsp_demo.py`)
+- **Approach:** Step-by-step Hungarian Assignment & Non-Degeneracy TSP Matrix Walkthrough operating directly on the selected places' $N \times N$ Haversine matrix ($d_{ii} = \infty$, Row Reduction, Column Reduction, Minimum Line-Cover $\theta$-iterations, Zero Assignment `★ [0.00]`, and Sub-tour Elimination to enforce a single non-degenerate Hamiltonian cycle).
+- **Optimality:** Guaranteed **Exact Optimal**, providing a full step-by-step tabular trace for Operational Research classroom demonstrations.
+
 ### Sample Benchmark (All 8 Mysuru Locations, Start: Mysore Palace)
 
 | Algorithm | Total Distance (Haversine) | Typical Execution Time | Optimality |
@@ -102,6 +106,7 @@ tourist-route-optimizer/
 │
 ├── app.py
 ├── algorithms.py
+├── or_tsp_demo.py
 ├── distance.py
 ├── locations.py
 ├── requirements.txt

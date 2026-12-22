@@ -14,6 +14,7 @@ from algorithms import (
 )
 from distance import build_distance_matrix, fetch_osrm_road_route
 from locations import DEFAULT_CITY, get_all_locations, get_ordered_locations
+from or_tsp_demo import INF, solve_or_tsp_step_by_step
 
 st.set_page_config(
     page_title="Tourist Route Optimizer | Explore More, Travel Smarter.",
@@ -325,6 +326,8 @@ def init_session_state() -> None:
         st.session_state.active_algo = None
     if "matrix_visible" not in st.session_state:
         st.session_state.matrix_visible = False
+    if "or_demo_result" not in st.session_state:
+        st.session_state.or_demo_result = None
     if "last_action" not in st.session_state:
         st.session_state.last_action = None
     if "road_cache" not in st.session_state:
@@ -350,6 +353,19 @@ def clear_attractions() -> None:
     start_id = st.session_state.start_id
     for loc in ALL_LOCATIONS:
         st.session_state[f"chk_{loc['id']}"] = loc["id"] == start_id
+
+
+def load_no_degeneracy_preset() -> None:
+    """Select the 4-landmark Mysuru subset that yields a direct 1-pass non-degenerate Hungarian tour."""
+    preset_ids = {
+        "mysore_palace",
+        "brindavan_gardens",
+        "jaganmohan_palace",
+        "lalitha_mahal_palace",
+    }
+    st.session_state.start_id = "mysore_palace"
+    for loc in ALL_LOCATIONS:
+        st.session_state[f"chk_{loc['id']}"] = loc["id"] in preset_ids
 
 
 def execute_tsp_algorithm(
@@ -569,7 +585,8 @@ def build_leaflet_map_html(
             const COLORS = {{
                 brute_force: "#1d4ed8",
                 held_karp: "#059669",
-                nearest_neighbour: "#0369a1"
+                nearest_neighbour: "#0369a1",
+                or_hungarian: "#7c3aed"
             }};
 
             const mapEl = document.getElementById("map");
@@ -1004,6 +1021,280 @@ def render_distance_matrix_section(ordered_locations: list[dict], matrix: list[l
         st.dataframe(df, width="stretch", column_config=col_cfg)
 
 
+def _format_or_matrix_df(
+    mat: list[list[float]],
+    ordered_locations: list[dict],
+    extra_col_name: str | None = None,
+    extra_col_vals: list[float] | None = None,
+    extra_row_name: str | None = None,
+    extra_row_vals: list[float] | None = None,
+    assignment: list[int] | None = None,
+) -> pd.DataFrame:
+    """Convert an OR step matrix (with ∞ diagonal and optional [0.00] assignments) into a DataFrame."""
+    n = len(ordered_locations)
+    row_labels = [f"{i + 1}. {loc['name']}" for i, loc in enumerate(ordered_locations)]
+    col_labels = [f"{j + 1}. {loc['name']}" for j, loc in enumerate(ordered_locations)]
+
+    rows_str = []
+    for i in range(n):
+        r_cells = []
+        for j in range(n):
+            val = mat[i][j]
+            if val >= INF:
+                r_cells.append("∞")
+            elif assignment is not None and assignment[i] == j:
+                r_cells.append(f"★ [{val:.2f}]")
+            else:
+                r_cells.append(f"{val:.2f}")
+        if extra_col_name and extra_col_vals is not None:
+            r_cells.append(f"{extra_col_vals[i]:.2f}")
+        rows_str.append(r_cells)
+
+    final_cols = list(col_labels)
+    if extra_col_name and extra_col_vals is not None:
+        final_cols.append(extra_col_name)
+
+    if extra_row_name and extra_row_vals is not None:
+        footer_cells = [f"{v:.2f}" for v in extra_row_vals]
+        if extra_col_name and extra_col_vals is not None:
+            footer_cells.append("—")
+        rows_str.append(footer_cells)
+        row_labels.append(extra_row_name)
+
+    df = pd.DataFrame(rows_str, index=row_labels, columns=final_cols)
+    df.index.name = "From \\ To"
+    return df
+
+
+def execute_or_tsp_demo(ordered_locations: list[dict], matrix: list[list[float]]) -> dict:
+    """Run the Operational Research step-by-step TSP matrix solver and build map route metadata."""
+    demo = solve_or_tsp_step_by_step(matrix, round_decimals=2)
+    route_indices = demo["route_indices"]
+    route_stops = [ordered_locations[i] for i in route_indices]
+
+    legs = []
+    for idx in range(len(route_indices) - 1):
+        u = route_indices[idx]
+        v = route_indices[idx + 1]
+        legs.append(
+            {
+                "step": idx + 1,
+                "from": ordered_locations[u]["name"],
+                "to": ordered_locations[v]["name"],
+                "distance_km": round(matrix[u][v], 3),
+            }
+        )
+
+    route_key = tuple(loc["id"] for loc in route_stops)
+    if route_key not in st.session_state.road_cache:
+        st.session_state.road_cache[route_key] = fetch_osrm_road_route(route_stops)
+    osrm_info = st.session_state.road_cache[route_key]
+
+    map_result = {
+        "algorithm_key": "or_hungarian",
+        "algorithm_name": "OR Matrix TSP (No-Degeneracy Assignment)",
+        "is_exact": True,
+        "time_complexity": "Hungarian Reduction + Single-Tour Check",
+        "locations_visited": len(ordered_locations),
+        "total_distance_km": demo["total_distance_matrix_km"],
+        "total_distance_exact_km": demo["total_distance_exact_km"],
+        "execution_time_ms": demo["execution_time_ms"],
+        "route_indices": route_indices,
+        "route": route_stops,
+        "legs": legs,
+        "osrm": osrm_info,
+    }
+    return {"demo": demo, "map_result": map_result}
+
+
+def render_or_tsp_demo_section(ordered_locations: list[dict], or_bundle: dict) -> None:
+    """Render the full Operational Research step-by-step TSP matrix calculation walkthrough."""
+    demo = or_bundle["demo"]
+    ih = demo["initial_hungarian"]
+    fh = demo["final_non_degenerate_hungarian"]
+    n = demo["n"]
+    base_cost = demo["base_cost_matrix"]
+
+    sum_row_min = sum(ih["row_minima"])
+    sum_col_min = sum(ih["col_minima"])
+    init_lb = sum_row_min + sum_col_min
+
+    mode_badge = (
+        "Direct 1-Pass No-Degeneracy Tour"
+        if demo["direct_non_degenerate"]
+        else "Non-Degenerate Single Tour (Sub-tour Resolved)"
+    )
+
+    with st.container(border=True):
+        st.markdown(
+            clean_html(
+                f"""
+                <div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                        <h3 class="section-title" style="margin:0;">
+                            Operational Research Demo: Optimum TSP Path via Matrix Reduction (No-Degeneracy)
+                        </h3>
+                        <span class="algo-pill exact">{mode_badge}</span>
+                    </div>
+                    <p class="section-sub" style="margin:6px 0 10px 0;">
+                        Step-by-step calculation of the minimum-distance Hamiltonian tour directly from the {n} &times; {n} Haversine matrix of your selected places using the Hungarian Assignment Method.
+                    </p>
+                    <div class="metrics-row">
+                        <div class="metric-tile">
+                            <div class="metric-label">Selected Matrix</div>
+                            <div class="metric-val">{n} &times; {n}</div>
+                            <div class="metric-note">Diagonal d<sub>ii</sub> = &infin; (no self-loop)</div>
+                        </div>
+                        <div class="metric-tile">
+                            <div class="metric-label">Row + Col Reduction</div>
+                            <div class="metric-val">{init_lb:.2f} km</div>
+                            <div class="metric-note">&Sigma;r<sub>i</sub> ({sum_row_min:.2f}) + &Sigma;c<sub>j</sub> ({sum_col_min:.2f})</div>
+                        </div>
+                        <div class="metric-tile">
+                            <div class="metric-label">Independent Allocations</div>
+                            <div class="metric-val">{n} of {n}</div>
+                            <div class="metric-note">1 per row &amp; col, single closed cycle</div>
+                        </div>
+                        <div class="metric-tile">
+                            <div class="metric-label">Optimum TSP Cost (Z*)</div>
+                            <div class="metric-val" style="color:#047857;">{demo['total_distance_matrix_km']:.2f} km</div>
+                            <div class="metric-note">Solved in {demo['execution_time_ms']:.3f} ms</div>
+                        </div>
+                    </div>
+                </div>
+                """
+            ),
+            unsafe_allow_html=True,
+        )
+
+        # Step 1: Initial Cost Matrix with ∞ diagonal
+        st.markdown("##### Step 1: Formulate Initial TSP Cost Matrix ($d_{ii} = \\infty$)")
+        st.caption(
+            "Replace diagonal entries 0.00 with ∞ so no place can be assigned to itself "
+            "(eliminating self-loop degeneracy x_ii = 1). Identify the minimum value r_i in each row."
+        )
+        df_step1 = _format_or_matrix_df(
+            ih["initial_cost_matrix"],
+            ordered_locations,
+            extra_col_name="Row Min (rᵢ)",
+            extra_col_vals=ih["row_minima"],
+        )
+        st.dataframe(df_step1, width="stretch")
+
+        # Step 2: Row Reduction
+        st.markdown(f"##### Step 2: Row Reduction ($C^{{(1)}}_{{ij}} = C_{{ij}} - r_i$, Total $\\sum r_i = {sum_row_min:.2f}$ km)")
+        st.caption(
+            "Subtract each row's minimum r_i from every finite entry in that row, creating at least one 0.00 in every row. "
+            "Next, inspect each column for its minimum value c_j."
+        )
+        df_step2 = _format_or_matrix_df(
+            ih["row_reduced_matrix"],
+            ordered_locations,
+            extra_row_name="Col Min (cⱼ)",
+            extra_row_vals=ih["col_minima"],
+        )
+        st.dataframe(df_step2, width="stretch")
+
+        # Step 3: Column Reduction
+        st.markdown(
+            f"##### Step 3: Column Reduction ($C^{{(2)}}_{{ij}} = C^{{(1)}}_{{ij}} - c_j$, "
+            f"Total $\\sum c_j = {sum_col_min:.2f}$ km, Lower Bound $= {init_lb:.2f}$ km)"
+        )
+        st.caption(
+            "Subtract each column's minimum c_j from every finite entry in that column so that every row and every column contains at least one 0.00."
+        )
+        df_step3 = _format_or_matrix_df(ih["col_reduced_matrix"], ordered_locations)
+        st.dataframe(df_step3, width="stretch")
+
+        # Step 4: Line-Covering Optimality Test & θ Iterations
+        st.markdown("##### Step 4: Hungarian Optimality Test (Minimum Line Cover of Zeros)")
+        for it in ih["iterations"]:
+            if it["is_optimal"]:
+                st.success(
+                    f"**Iteration {it['step_num']} — Optimality Reached:** Minimum number of lines covering all zeros "
+                    f"= **{it['num_lines']}** (= N = {n}). A complete zero-cost assignment exists!"
+                )
+            else:
+                cov_rows_human = [f"Row {r + 1}" for r in it["covered_rows"]] or ["None"]
+                cov_cols_human = [f"Col {c + 1}" for c in it["covered_cols"]] or ["None"]
+                st.info(
+                    f"**Iteration {it['step_num']}:** Lines covering all zeros = **{it['num_lines']} < {n}** "
+                    f"(Covered Rows: {', '.join(cov_rows_human)} | Covered Cols: {', '.join(cov_cols_human)}). "
+                    f"Smallest uncovered value **θ = {it['theta']:.2f} km** → subtract θ from uncovered cells and add θ at line intersections:"
+                )
+                st.dataframe(
+                    _format_or_matrix_df(it["matrix_after"], ordered_locations),
+                    width="stretch",
+                )
+
+        # Step 5: Zero Assignment & Non-Degeneracy Check
+        st.markdown("##### Step 5: Zero Assignment (`★ [0.00]`) & Non-Degeneracy Cycle Verification")
+        if demo["direct_non_degenerate"]:
+            st.success(
+                f"**No-Degeneracy Condition Satisfied Directly:** The {n} independent zero assignments `★ [0.00]` "
+                f"(one in every row and column) form a **single continuous Hamiltonian cycle** visiting all {n} selected places without any sub-tours!"
+            )
+            st.dataframe(
+                _format_or_matrix_df(
+                    ih["final_reduced_matrix"],
+                    ordered_locations,
+                    assignment=ih["assignment"],
+                ),
+                width="stretch",
+            )
+        else:
+            subtour_strs = []
+            for cyc in ih["cycles"]:
+                names_cyc = " → ".join(f"{idx + 1}.{ordered_locations[idx]['name']}" for idx in cyc)
+                subtour_strs.append(f"({names_cyc})")
+            blocked_strs = [
+                f"d({u + 1}.{ordered_locations[u]['name']} → {v + 1}.{ordered_locations[v]['name']}) = ∞"
+                for u, v in demo["blocked_subtour_edges"]
+            ]
+            st.warning(
+                f"**Initial Symmetric Assignment Check:** Unconstrained zero-matching produced **{len(ih['cycles'])} disjoint sub-tours**: "
+                f"{' ; '.join(subtour_strs)} (because symmetric distances $d_{{ij}} = d_{{ji}}$ allow reciprocal 2-city loops). "
+                f"Applying **OR Sub-tour Elimination** ({', '.join(blocked_strs)}) enforces non-degeneracy and yields the single continuous {n}-place tour below:"
+            )
+            st.dataframe(
+                _format_or_matrix_df(
+                    fh["final_reduced_matrix"],
+                    ordered_locations,
+                    assignment=fh["assignment"],
+                ),
+                width="stretch",
+            )
+
+        # Step 6: Optimum Path & Cost Calculation Table
+        st.markdown("##### Step 6: Optimum Visiting Sequence & Total Distance Calculation")
+        tour_idx = demo["route_indices"]
+        leg_rows = []
+        cost_terms = []
+        for step_k in range(n):
+            u = tour_idx[step_k]
+            v = tour_idx[step_k + 1]
+            d_uv = base_cost[u][v]
+            cost_terms.append(f"{d_uv:.2f}")
+            leg_rows.append(
+                {
+                    "Stop / Leg": f"Leg {step_k + 1}",
+                    "Decision Variable": f"x({u + 1},{v + 1}) = 1",
+                    "From Place": f"{u + 1}. {ordered_locations[u]['name']}",
+                    "To Place": f"{v + 1}. {ordered_locations[v]['name']}",
+                    "Assigned Reduced Cell": "★ [0.00]",
+                    "Matrix Distance d_ij (km)": f"{d_uv:.2f} km",
+                }
+            )
+        st.dataframe(pd.DataFrame(leg_rows), width="stretch", hide_index=True)
+
+        route_names_arrow = " → ".join(ordered_locations[i]["name"] for i in tour_idx)
+        sum_expr = " + ".join(cost_terms)
+        st.success(
+            f"**Optimum TSP Path:** {route_names_arrow}  \n"
+            f"**Minimum Total Distance (Z*):** {sum_expr} = **{demo['total_distance_matrix_km']:.2f} km**"
+        )
+
+
 def main() -> None:
     inject_custom_css()
     init_session_state()
@@ -1056,6 +1347,12 @@ def main() -> None:
                 st.button("Select All", width="stretch", on_click=select_all_attractions)
             with act_col2:
                 st.button("Clear", width="stretch", on_click=clear_attractions)
+            st.button(
+                "Preset: 4-Place Direct No-Degeneracy",
+                width="stretch",
+                on_click=load_no_degeneracy_preset,
+                help="Selects Mysore Palace, Brindavan Gardens, Jaganmohan Palace & Lalitha Mahal Palace (solves in 1 direct non-degenerate Hungarian pass).",
+            )
 
             st.caption("Select Tourist Attractions to Visit:")
             for loc in ALL_LOCATIONS:
@@ -1088,6 +1385,7 @@ def main() -> None:
                 "nearest_neighbour": None,
             }
             st.session_state.active_algo = None
+            st.session_state.or_demo_result = None
             st.session_state.matrix_visible = False
             st.session_state.last_action = None
 
@@ -1106,6 +1404,12 @@ def main() -> None:
             )
 
             btn_matrix = st.button("Generate Distance Matrix", width="stretch")
+            btn_or_demo = st.button(
+                "OR Matrix Demo: TSP (No-Degeneracy)",
+                type="primary",
+                width="stretch",
+                help="Demonstrates step-by-step Row Reduction, Column Reduction, Zero Assignment & Non-Degenerate Optimum TSP Path on your selected matrix.",
+            )
             btn_bf = st.button(
                 f"Run Brute Force  •  O((n−1)!) [Max {MAX_BRUTE_FORCE_LOCATIONS}]",
                 type="primary",
@@ -1126,7 +1430,7 @@ def main() -> None:
             ordered_locations = get_ordered_locations(active_start_id, selected_ids)
             matrix = build_distance_matrix(ordered_locations) if len(ordered_locations) >= 2 else []
 
-            if any([btn_matrix, btn_bf, btn_hk, btn_nn, btn_all]):
+            if any([btn_matrix, btn_or_demo, btn_bf, btn_hk, btn_nn, btn_all]):
                 if len(ordered_locations) < 2:
                     st.error("Please select at least one tourist attraction in addition to the starting location.")
                 else:
@@ -1139,6 +1443,11 @@ def main() -> None:
                                 f"Generated {n} × {n} Haversine Distance Matrix "
                                 f"({n * (n - 1) // 2} pairwise distances)."
                             )
+                        elif btn_or_demo:
+                            st.session_state.or_demo_result = execute_or_tsp_demo(
+                                ordered_locations, matrix
+                            )
+                            st.session_state.last_action = "or_demo"
                         elif btn_bf:
                             st.session_state.comparison_results["brute_force"] = execute_tsp_algorithm(
                                 "brute_force", ordered_locations, matrix
@@ -1168,11 +1477,19 @@ def main() -> None:
                         st.error(str(exc))
 
     with col_workspace:
-        active_key = st.session_state.active_algo
-        active_result = (
-            st.session_state.comparison_results.get(active_key) if active_key else None
-        )
         show_matrix_focus = st.session_state.last_action == "matrix"
+        show_or_focus = (
+            st.session_state.last_action == "or_demo"
+            and st.session_state.or_demo_result is not None
+        )
+
+        if show_or_focus:
+            active_result = st.session_state.or_demo_result["map_result"]
+        else:
+            active_key = st.session_state.active_algo
+            active_result = (
+                st.session_state.comparison_results.get(active_key) if active_key else None
+            )
 
         # Section 5: Interactive Leaflet.js + OpenStreetMap Map
         map_html = build_leaflet_map_html(
@@ -1185,6 +1502,10 @@ def main() -> None:
             st.iframe(map_html, height=505)
         else:
             components.html(map_html, height=505, scrolling=False)
+
+        # When "OR Matrix Demo: TSP (No-Degeneracy)" was clicked, display the 6-step OR walkthrough immediately below the map
+        if show_or_focus:
+            render_or_tsp_demo_section(ordered_locations, st.session_state.or_demo_result)
 
         # When "Generate Distance Matrix" was clicked, place the Distance Matrix immediately below the map
         if show_matrix_focus and st.session_state.matrix_visible and len(ordered_locations) >= 2:
