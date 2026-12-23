@@ -23,3 +23,9 @@ ENV/
 # Logs and test caches
 *.log
 .pytest_cache/
+
+# Generated local academic reports and slides (contain student names/USNs)
+*.docx
+*.pdf
+*.pptx
+

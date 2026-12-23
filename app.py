@@ -44,12 +44,35 @@ def inject_custom_css() -> None:
             """
             <style>
             .block-container {
-                padding-top: 1.4rem;
+                padding-top: 1.25rem;
                 padding-bottom: 2.5rem;
-                max-width: 1340px;
+                max-width: 1360px;
             }
             [data-testid="stColumn"] {
                 min-width: 0 !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] {
+                background: #ffffff;
+                border-color: #dbe3ee !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+            }
+            .stButton > button {
+                border-radius: 8px !important;
+                font-weight: 600 !important;
+                transition: transform 0.1s ease, box-shadow 0.15s ease !important;
+            }
+            .stButton > button:hover {
+                transform: translateY(-1px);
+                box-shadow: 0 3px 10px rgba(29, 78, 216, 0.14);
+            }
+            .app-footer {
+                margin-top: 18px;
+                padding: 12px 16px;
+                border-top: 1px solid #dbe3ee;
+                text-align: center;
+                font-size: 0.82rem;
+                color: #64748b;
             }
             .hero-banner {
                 background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #047857 100%);
@@ -334,6 +357,24 @@ def init_session_state() -> None:
         st.session_state.road_cache = {}
     if "selection_sig" not in st.session_state:
         st.session_state.selection_sig = None
+
+    if "auto_demo_applied" not in st.session_state:
+        st.session_state.auto_demo_applied = True
+        if st.query_params.get("demo") == "or_no_degen":
+            preset_ids = [
+                "mysore_palace",
+                "brindavan_gardens",
+                "jaganmohan_palace",
+                "lalitha_mahal_palace",
+            ]
+            st.session_state.start_id = "mysore_palace"
+            for loc in ALL_LOCATIONS:
+                st.session_state[f"chk_{loc['id']}"] = loc["id"] in preset_ids
+            st.session_state.selection_sig = ("mysore_palace", tuple(preset_ids))
+            ordered = get_ordered_locations("mysore_palace", preset_ids)
+            mat = build_distance_matrix(ordered)
+            st.session_state.or_demo_result = execute_or_tsp_demo(ordered, mat)
+            st.session_state.last_action = "or_demo"
 
 
 def on_start_change() -> None:
@@ -1176,7 +1217,7 @@ def render_or_tsp_demo_section(ordered_locations: list[dict], or_bundle: dict) -
         df_step1 = _format_or_matrix_df(
             ih["initial_cost_matrix"],
             ordered_locations,
-            extra_col_name="Row Min (rᵢ)",
+            extra_col_name="rᵢ (Min)",
             extra_col_vals=ih["row_minima"],
         )
         st.dataframe(df_step1, width="stretch")
@@ -1305,7 +1346,7 @@ def main() -> None:
             f"""
             <div class="hero-banner">
                 <div>
-                    <div class="hero-badge">DAA Demonstration &bull; Travelling Salesman Problem (TSP)</div>
+                    <div class="hero-badge">Operational Research &bull; Travelling Salesman Problem (TSP)</div>
                     <h1>Tourist Route Optimizer</h1>
                     <p class="hero-tagline">Explore More, Travel Smarter.</p>
                 </div>
@@ -1389,26 +1430,34 @@ def main() -> None:
             st.session_state.matrix_visible = False
             st.session_state.last_action = None
 
-        # Section 3: Optimization
-        with st.container(border=True):
-            st.markdown("#### 2. Optimization")
-            st.markdown(
-                clean_html(
-                    """
-                    <div class="info-callout">
-                        <strong>Distance Model:</strong> Haversine straight-line distance (km), not actual road distance. All 3 TSP algorithms use the identical distance matrix.
-                    </div>
-                    """
-                ),
-                unsafe_allow_html=True,
-            )
+        ordered_locations = get_ordered_locations(active_start_id, selected_ids)
+        matrix = build_distance_matrix(ordered_locations) if len(ordered_locations) >= 2 else []
 
+        # Separate Section 2: Haversine Distance Matrix
+        with st.container(border=True):
+            st.markdown("#### 2. Haversine Distance Matrix")
+            st.caption(
+                "Generates the symmetric N × N straight-line geographical distance matrix (in km) for the selected places."
+            )
             btn_matrix = st.button("Generate Distance Matrix", width="stretch")
+
+        # Separate Section 3: OR TSP Optimum Path (No-Degeneracy Matrix Method)
+        with st.container(border=True):
+            st.markdown("#### 3. TSP – Optimum Path (No-Degeneracy)")
+            st.caption(
+                "Calculates the optimum closed tour step-by-step from the selected matrix using Hungarian Row/Column Reduction & Non-Degeneracy verification."
+            )
             btn_or_demo = st.button(
-                "OR Matrix Demo: TSP (No-Degeneracy)",
+                "Calculate Optimum Path (TSP – No Degeneracy)",
                 type="primary",
                 width="stretch",
-                help="Demonstrates step-by-step Row Reduction, Column Reduction, Zero Assignment & Non-Degenerate Optimum TSP Path on your selected matrix.",
+            )
+
+        # Separate Section 4: Other 3 TSP Algorithms
+        with st.container(border=True):
+            st.markdown("#### 4. Other 3 TSP Algorithms")
+            st.caption(
+                "Execute and compare Brute Force, Held-Karp Dynamic Programming, and Nearest Neighbour."
             )
             btn_bf = st.button(
                 f"Run Brute Force  •  O((n−1)!) [Max {MAX_BRUTE_FORCE_LOCATIONS}]",
@@ -1427,99 +1476,124 @@ def main() -> None:
             )
             btn_all = st.button("Run All 3 & Compare", width="stretch")
 
-            ordered_locations = get_ordered_locations(active_start_id, selected_ids)
-            matrix = build_distance_matrix(ordered_locations) if len(ordered_locations) >= 2 else []
-
-            if any([btn_matrix, btn_or_demo, btn_bf, btn_hk, btn_nn, btn_all]):
-                if len(ordered_locations) < 2:
-                    st.error("Please select at least one tourist attraction in addition to the starting location.")
-                else:
-                    st.session_state.matrix_visible = True
-                    try:
-                        if btn_matrix:
-                            st.session_state.last_action = "matrix"
-                            n = len(ordered_locations)
-                            st.success(
-                                f"Generated {n} × {n} Haversine Distance Matrix "
-                                f"({n * (n - 1) // 2} pairwise distances)."
+        if any([btn_matrix, btn_or_demo, btn_bf, btn_hk, btn_nn, btn_all]):
+            if len(ordered_locations) < 2:
+                st.error("Please select at least one tourist attraction in addition to the starting location.")
+            else:
+                try:
+                    if btn_matrix:
+                        st.session_state.matrix_visible = True
+                        st.session_state.last_action = "matrix"
+                        n = len(ordered_locations)
+                        st.success(
+                            f"Showing {n} × {n} Haversine Distance Matrix "
+                            f"({n * (n - 1) // 2} pairwise distances)."
+                        )
+                    elif btn_or_demo:
+                        st.session_state.or_demo_result = execute_or_tsp_demo(
+                            ordered_locations, matrix
+                        )
+                        st.session_state.last_action = "or_demo"
+                    elif btn_bf:
+                        st.session_state.comparison_results["brute_force"] = execute_tsp_algorithm(
+                            "brute_force", ordered_locations, matrix
+                        )
+                        st.session_state.active_algo = "brute_force"
+                        st.session_state.last_action = "optimize"
+                    elif btn_hk:
+                        st.session_state.comparison_results["held_karp"] = execute_tsp_algorithm(
+                            "held_karp", ordered_locations, matrix
+                        )
+                        st.session_state.active_algo = "held_karp"
+                        st.session_state.last_action = "optimize"
+                    elif btn_nn:
+                        st.session_state.comparison_results["nearest_neighbour"] = execute_tsp_algorithm(
+                            "nearest_neighbour", ordered_locations, matrix
+                        )
+                        st.session_state.active_algo = "nearest_neighbour"
+                        st.session_state.last_action = "optimize"
+                    elif btn_all:
+                        for key in ("brute_force", "held_karp", "nearest_neighbour"):
+                            st.session_state.comparison_results[key] = execute_tsp_algorithm(
+                                key, ordered_locations, matrix
                             )
-                        elif btn_or_demo:
-                            st.session_state.or_demo_result = execute_or_tsp_demo(
-                                ordered_locations, matrix
-                            )
-                            st.session_state.last_action = "or_demo"
-                        elif btn_bf:
-                            st.session_state.comparison_results["brute_force"] = execute_tsp_algorithm(
-                                "brute_force", ordered_locations, matrix
-                            )
-                            st.session_state.active_algo = "brute_force"
-                            st.session_state.last_action = "optimize"
-                        elif btn_hk:
-                            st.session_state.comparison_results["held_karp"] = execute_tsp_algorithm(
-                                "held_karp", ordered_locations, matrix
-                            )
-                            st.session_state.active_algo = "held_karp"
-                            st.session_state.last_action = "optimize"
-                        elif btn_nn:
-                            st.session_state.comparison_results["nearest_neighbour"] = execute_tsp_algorithm(
-                                "nearest_neighbour", ordered_locations, matrix
-                            )
-                            st.session_state.active_algo = "nearest_neighbour"
-                            st.session_state.last_action = "optimize"
-                        elif btn_all:
-                            for key in ("brute_force", "held_karp", "nearest_neighbour"):
-                                st.session_state.comparison_results[key] = execute_tsp_algorithm(
-                                    key, ordered_locations, matrix
-                                )
-                            st.session_state.active_algo = "held_karp"
-                            st.session_state.last_action = "optimize"
-                    except ValueError as exc:
-                        st.error(str(exc))
+                        st.session_state.active_algo = "held_karp"
+                        st.session_state.last_action = "optimize"
+                except ValueError as exc:
+                    st.error(str(exc))
 
     with col_workspace:
-        show_matrix_focus = st.session_state.last_action == "matrix"
-        show_or_focus = (
-            st.session_state.last_action == "or_demo"
+        current_view = st.session_state.last_action
+        show_matrix_view = current_view == "matrix"
+        show_or_view = (
+            current_view == "or_demo"
             and st.session_state.or_demo_result is not None
         )
+        show_three_algos_view = current_view == "optimize"
 
-        if show_or_focus:
-            active_result = st.session_state.or_demo_result["map_result"]
-        else:
+        if show_or_view:
+            active_map_result = st.session_state.or_demo_result["map_result"]
+        elif show_three_algos_view:
             active_key = st.session_state.active_algo
-            active_result = (
+            active_map_result = (
                 st.session_state.comparison_results.get(active_key) if active_key else None
             )
+        else:
+            active_map_result = None
 
-        # Section 5: Interactive Leaflet.js + OpenStreetMap Map
+        # Interactive Leaflet.js + OpenStreetMap Map
         map_html = build_leaflet_map_html(
             ordered_locations,
-            active_result,
-            matrix=matrix if st.session_state.matrix_visible else None,
-            show_matrix_graph=show_matrix_focus,
+            active_map_result,
+            matrix=matrix if show_matrix_view else None,
+            show_matrix_graph=show_matrix_view,
         )
         if hasattr(st, "iframe"):
             st.iframe(map_html, height=505)
         else:
             components.html(map_html, height=505, scrolling=False)
 
-        # When "OR Matrix Demo: TSP (No-Degeneracy)" was clicked, display the 6-step OR walkthrough immediately below the map
-        if show_or_focus:
+        # Dedicated View 1: Haversine Distance Matrix ONLY (no Algorithm Comparison)
+        if show_matrix_view and len(ordered_locations) >= 2:
+            render_distance_matrix_section(ordered_locations, matrix)
+
+        # Dedicated View 2: TSP Optimum Path (No-Degeneracy Matrix Method) ONLY (no Algorithm Comparison)
+        elif show_or_view:
             render_or_tsp_demo_section(ordered_locations, st.session_state.or_demo_result)
 
-        # When "Generate Distance Matrix" was clicked, place the Distance Matrix immediately below the map
-        if show_matrix_focus and st.session_state.matrix_visible and len(ordered_locations) >= 2:
-            render_distance_matrix_section(ordered_locations, matrix)
+        # Dedicated View 3: Other 3 TSP Algorithms (Results + Algorithm Comparison)
+        elif show_three_algos_view:
+            render_results_section(active_map_result)
+            render_comparison_section(st.session_state.comparison_results)
 
-        # Section 4: Optimization Results
-        render_results_section(active_result)
+        # Default Initial View before choosing a section
+        else:
+            st.markdown(
+                clean_html(
+                    """
+                    <div class="section-card">
+                        <h3 class="section-title">Select a Calculation Mode on the Left</h3>
+                        <p class="section-sub" style="margin-bottom:0;">
+                            Choose <strong>2. Haversine Distance Matrix</strong> to inspect pairwise straight-line distances,
+                            <strong>3. TSP &ndash; Optimum Path (No-Degeneracy)</strong> for the step-by-step Operational Research matrix reduction walkthrough,
+                            or <strong>4. Other 3 TSP Algorithms</strong> to execute and compare Brute Force, Held-Karp DP, and Nearest Neighbour.
+                        </p>
+                    </div>
+                    """
+                ),
+                unsafe_allow_html=True,
+            )
 
-        # Section 6: Algorithm Comparison
-        render_comparison_section(st.session_state.comparison_results)
-
-        # Keep Distance Matrix visible below comparison when viewing an algorithm route
-        if not show_matrix_focus and st.session_state.matrix_visible and len(ordered_locations) >= 2:
-            render_distance_matrix_section(ordered_locations, matrix)
+    st.markdown(
+        clean_html(
+            """
+            <div class="app-footer">
+                <strong>Tourist Route Optimizer</strong> &bull; Operational Research &amp; DAA Project (Mysuru TSP) &bull; Built with Python, Streamlit &amp; Leaflet.js
+            </div>
+            """
+        ),
+        unsafe_allow_html=True,
+    )
 
 
 if __name__ == "__main__":
