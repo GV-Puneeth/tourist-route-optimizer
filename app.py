@@ -43,6 +43,14 @@ def inject_custom_css() -> None:
         clean_html(
             """
             <style>
+            html, body {
+                scroll-behavior: smooth;
+                -webkit-tap-highlight-color: transparent;
+            }
+            @keyframes fadeSlideUp {
+                from { opacity: 0; transform: translateY(8px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
             .block-container {
                 padding-top: 1.25rem;
                 padding-bottom: 2.5rem;
@@ -54,17 +62,56 @@ def inject_custom_css() -> None:
             [data-testid="stVerticalBlockBorderWrapper"] {
                 background: #ffffff;
                 border-color: #dbe3ee !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+                border-radius: 14px !important;
+                box-shadow: 0 2px 10px rgba(15, 23, 42, 0.045);
+                transition: box-shadow 0.22s ease, border-color 0.22s ease;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"]:hover {
+                box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
             }
             .stButton > button {
-                border-radius: 8px !important;
+                min-height: 44px !important;
+                border-radius: 10px !important;
                 font-weight: 600 !important;
-                transition: transform 0.1s ease, box-shadow 0.15s ease !important;
+                touch-action: manipulation !important;
+                -webkit-tap-highlight-color: transparent !important;
+                user-select: none !important;
+                transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background-color 0.15s ease !important;
             }
             .stButton > button:hover {
                 transform: translateY(-1px);
-                box-shadow: 0 3px 10px rgba(29, 78, 216, 0.14);
+                box-shadow: 0 4px 12px rgba(29, 78, 216, 0.16);
+            }
+            .stButton > button:active {
+                transform: scale(0.975) translateY(0) !important;
+                box-shadow: 0 1px 4px rgba(29, 78, 216, 0.12) !important;
+            }
+            [data-testid="stCheckbox"] label,
+            [data-testid="stSelectbox"] div[data-baseweb="select"] {
+                min-height: 40px;
+                touch-action: manipulation;
+                -webkit-tap-highlight-color: transparent;
+                transition: background-color 0.15s ease, transform 0.12s ease;
+                border-radius: 8px;
+                padding: 2px 4px;
+            }
+            [data-testid="stCheckbox"] label:active {
+                background-color: #eff6ff;
+                transform: scale(0.99);
+            }
+            [data-testid="stDataFrame"] {
+                -webkit-overflow-scrolling: touch;
+            }
+            .section-card {
+                animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+            }
+            .stop-chip {
+                transition: transform 0.14s ease, box-shadow 0.16s ease;
+                touch-action: manipulation;
+            }
+            .stop-chip:hover, .stop-chip:active {
+                transform: translateY(-1px);
+                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
             }
             .app-footer {
                 margin-top: 18px;
@@ -510,28 +557,39 @@ def build_leaflet_map_html(
             .mode-btn {{
                 background: #ffffff;
                 border: none;
-                padding: 5px 10px;
-                font-size: 0.76rem;
+                padding: 8px 13px;
+                min-height: 38px;
+                font-size: 0.78rem;
                 font-weight: 600;
                 color: #475569;
                 cursor: pointer;
+                touch-action: manipulation;
+                -webkit-tap-highlight-color: transparent;
+                transition: background-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
             }}
+            .mode-btn:active {{ transform: scale(0.97); }}
             .mode-btn + .mode-btn {{ border-left: 1px solid #cbd5e1; }}
             .mode-btn.active {{ background: #1d4ed8; color: #ffffff; }}
             .lbl-toggle {{
                 display: inline-flex;
                 align-items: center;
-                gap: 5px;
-                font-size: 0.8rem;
+                gap: 6px;
+                min-height: 38px;
+                padding: 4px 8px;
+                border-radius: 6px;
+                font-size: 0.82rem;
                 color: #475569;
                 cursor: pointer;
                 user-select: none;
+                touch-action: manipulation;
+                -webkit-tap-highlight-color: transparent;
             }}
             #map {{
                 width: 100%;
                 height: 405px;
                 border-radius: 8px;
                 border: 1px solid #dbe3ee;
+                touch-action: pan-x pan-y;
             }}
             .legend {{
                 display: flex;
@@ -639,7 +697,15 @@ def build_leaflet_map_html(
             const legendSwatch = document.getElementById("legend-swatch");
             const legendLineText = document.getElementById("legend-line-text");
 
-            const map = L.map("map").setView(DATA.city.center, DATA.city.zoom);
+            const map = L.map("map", {{
+                tap: true,
+                touchZoom: true,
+                bounceAtZoomLimits: true,
+                inertia: true,
+                inertiaDeceleration: 2400,
+                zoomSnap: 0.25,
+                wheelPxPerZoomLevel: 90
+            }}).setView(DATA.city.center, DATA.city.zoom);
             L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
                 maxZoom: 19,
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -798,9 +864,9 @@ def build_leaflet_map_html(
             }}
 
             if (bounds.length > 1) {{
-                map.fitBounds(bounds, {{ padding: [38, 38] }});
+                map.flyToBounds(bounds, {{ padding: [38, 38], duration: 0.55 }});
             }} else if (bounds.length === 1) {{
-                map.setView(bounds[0], 14);
+                map.flyTo(bounds[0], 14, {{ duration: 0.55 }});
             }}
 
             chkLabels.addEventListener("change", () => {{
